@@ -7,6 +7,17 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Inventory and Sales · Week 2 login
+
+In the local project, run `php artisan migrate --seed` to prepare the SQLite database and `npm run build` to compile the login pages. Start the app with `php artisan serve` and open `/login`.
+
+| Role | Demo email | Demo password |
+|---|---|---|
+| Admin | `admin@example.test` | `InventoryDemo123!` |
+| Staff | `staff@example.test` | `InventoryDemo123!` |
+
+The demo seeder creates accounts in local and test environments. Registration creates a Staff account. Product and sales deletion routes should use the `can:delete-records` middleware to restrict deletion to active Admins.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
