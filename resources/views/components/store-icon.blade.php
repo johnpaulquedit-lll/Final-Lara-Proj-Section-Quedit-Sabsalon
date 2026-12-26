@@ -26,6 +26,10 @@
             <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
             <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
             @break
+        @case('products')
+            <path d="M3 4a1 1 0 0 1 1-1h8l9 9a2 2 0 0 1 0 2.8L14.8 21a2 2 0 0 1-2.8 0L3 12V4Z"/>
+            <circle cx="8" cy="8" r="1.5"/>
+            @break
         @case('inventory')
             <path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5v4"/>
             @break
