@@ -33,7 +33,10 @@
                 @foreach ($products as $row)
                     @php($product = $row['product'])
                     <tr>
-                        <td><strong>{{ $product->name }}</strong><small>{{ $product->sku }}</small></td>
+                        <td>
+                            <a class="font-semibold" href="{{ route('products.show', $product) }}">{{ $product->name }}</a>
+                            <small>{{ $product->sku }}</small>
+                        </td>
                         <td class="narrow-hide">{{ $product->category->name }}</td>
                         <td>{{ $row['stock'] }} {{ $product->unit->code }}</td>
                         <td>{{ $product->reorder_level }}</td>

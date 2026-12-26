@@ -1,12 +1,13 @@
 @php
     $account = auth()->user();
     $links = [
-        ['dashboard', 'dashboard', 'Dashboard'],
-        ['dashboard.inventory', 'inventory', 'Inventory'],
-        ['dashboard.sales', 'sales', 'Sales'],
+        ['dashboard', 'dashboard', 'Dashboard', 'dashboard'],
+        ['products.index', 'products', 'Products', 'products.*'],
+        ['dashboard.inventory', 'inventory', 'Inventory', 'dashboard.inventory'],
+        ['dashboard.sales', 'sales', 'Sales', 'dashboard.sales'],
     ];
     if ($account->can('manage-users')) {
-        $links[] = ['users.index', 'users', 'Users'];
+        $links[] = ['users.index', 'users', 'Users', 'users.*'];
     }
 @endphp
 
@@ -31,8 +32,8 @@
     </div>
 
     <nav class="store-nav" aria-label="Main">
-        @foreach ($links as [$route, $icon, $label])
-            <a href="{{ route($route) }}" @if (request()->routeIs($icon === 'users' ? 'users.*' : $route)) aria-current="page" @endif>
+        @foreach ($links as [$route, $icon, $label, $pattern])
+            <a href="{{ route($route) }}" @if (request()->routeIs($pattern)) aria-current="page" @endif>
                 <x-store-icon :name="$icon" />{{ $label }}
             </a>
         @endforeach
