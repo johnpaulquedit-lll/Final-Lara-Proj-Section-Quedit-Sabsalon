@@ -22,6 +22,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        Gate::define('delete-records', fn (User $user): bool => $user->is_active && $user->role->name === Role::ADMIN);
+        $isAdmin = fn (User $user): bool => $user->is_active && $user->role->name === Role::ADMIN;
+        Gate::define('delete-records', $isAdmin);
+        Gate::define('manage-users', $isAdmin);
     }
 }

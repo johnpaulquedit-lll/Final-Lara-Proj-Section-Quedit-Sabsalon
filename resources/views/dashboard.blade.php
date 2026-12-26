@@ -1,23 +1,41 @@
 <x-app-layout>
     <x-slot name="header">
-        <h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200 leading-tight">
-            {{ __('Dashboard') }}
-        </h2>
+        <div>
+            <h1>Dashboard</h1>
+            <p>Welcome, {{ auth()->user()->name }}</p>
+        </div>
+        <span class="store-date"><x-store-icon name="calendar" />{{ now('Asia/Manila')->format('l, M j, Y') }}</span>
     </x-slot>
 
-    <div class="py-12">
-        <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
-            <div class="bg-white dark:bg-gray-800 overflow-hidden shadow-sm sm:rounded-lg">
-                <div class="p-6">
-                    <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">
-                        {{ __('Welcome, :name', ['name' => auth()->user()->name]) }}
-                    </h3>
-                    <dl class="mt-4 text-sm">
-                        <dt class="text-gray-600 dark:text-gray-300">{{ __('Account role') }}</dt>
-                        <dd class="mt-1 font-medium text-gray-900 dark:text-gray-100">{{ auth()->user()->role->name }}</dd>
-                    </dl>
-                </div>
+    <section class="summary-grid" aria-label="Store totals">
+        @foreach ([
+            ['inventory', 'Active products', $products->count(), route('dashboard.inventory')],
+            ['alert', 'Low stock', $lowCount, route('dashboard.inventory', ['low' => 1])],
+            ['sales', 'Completed sales', $completed, route('dashboard.sales', ['status' => 'completed'])],
+            ['money', 'Net sales', '₱'.number_format((float) $netSales, 2), route('dashboard.sales', ['status' => 'completed'])],
+        ] as [$icon, $label, $value, $url])
+            <a class="metric panel" href="{{ $url }}">
+                <span class="metric-label">{{ $label }}</span>
+                <span class="metric-icon icon-{{ $icon }}"><x-store-icon :name="$icon" /></span>
+                <strong>{{ $value }}</strong>
+            </a>
+        @endforeach
+    </section>
+
+    <div class="overview-grid">
+        <section class="panel">
+            <div class="panel-title">
+                <h2>Stock levels</h2>
+                <a class="inline-link" href="{{ route('dashboard.inventory') }}">Inventory <x-store-icon name="arrow" /></a>
             </div>
-        </div>
+            <x-stock-list :products="$products->take(10)" compact />
+        </section>
+        <section class="panel">
+            <div class="panel-title">
+                <h2>Recent sales</h2>
+                <a class="inline-link" href="{{ route('dashboard.sales') }}">All sales <x-store-icon name="arrow" /></a>
+            </div>
+            <x-sale-list :sales="$sales" :ready="$salesReady" compact />
+        </section>
     </div>
 </x-app-layout>
