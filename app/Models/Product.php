@@ -56,6 +56,31 @@ class Product extends Model
         return $this->hasMany(StockAdjustment::class);
     }
 
+    /** @return HasMany<SaleItem, $this> */
+    public function saleItems(): HasMany
+    {
+        return $this->hasMany(SaleItem::class);
+    }
+
+    public function stockOnHand(): int
+    {
+        $received = $this->receiptItems()
+            ->whereRelation('goodsReceipt', 'status', GoodsReceipt::POSTED)
+            ->sum('quantity');
+
+        $completedSales = Sale::query()->where('status', Sale::COMPLETED)->select('id');
+        $soldItems = $this->saleItems()->whereIn('sale_id', $completedSales);
+        $sold = $soldItems->sum('quantity');
+        $restocked = SaleReturn::query()->whereIn('sale_item_id', $soldItems->select('id'))->sum('restock_qty');
+
+        return $received - $sold + $restocked + $this->stockAdjustments()->sum('qty_change');
+    }
+
+    public function isLowStock(): bool
+    {
+        return $this->stockOnHand() <= $this->reorder_level;
+    }
+
     /** @return array<string, string> */
     protected function casts(): array
     {
