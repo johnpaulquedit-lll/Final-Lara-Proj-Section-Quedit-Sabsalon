@@ -166,6 +166,7 @@ html { color-scheme: dark; background: #040509; }
 .metric:is(:hover, :focus-visible) .metric-label { color: var(--blue); }
 .metric:is(:hover, :focus-visible) .metric-icon { background: var(--action); color: white; }
 .metric-label { color: var(--muted); font-weight: 500; }
+.metric-label small { display: block; font-size: 12px; font-weight: 400; }
 .metric-icon { transition: color .16s ease-out, background-color .16s ease-out; font-size: 18px; width: 37px; height: 37px; border-radius: 11px; }
 .icon-money { background: #0a2b3e; color: #66ceff; }
 .icon-alert { background: var(--warm); color: var(--warn); }
@@ -178,6 +179,45 @@ html { color-scheme: dark; background: #040509; }
 .inline-link:hover, .store-table a:hover { color: #b0d8ff; text-decoration: underline; text-underline-offset: 3px; }
 .inline-link .store-icon { transition: transform .18s ease-out; }
 .inline-link:hover .store-icon { transform: translateX(3px); }
+.sales-trend { margin-bottom: 22px; }
+.sales-trend .panel-title { flex-wrap: wrap; border: none; padding-bottom: 12px; }
+.trend-summary, .trend-details summary {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    font-size: 13px;
+    color: var(--muted);
+}
+.trend-summary { margin-top: 4px; }
+.trend-summary strong { color: var(--ink); font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.trend-ranges { display: flex; padding: 3px; border: 1px solid var(--line); background: var(--page); border-radius: 10px; }
+.trend-ranges button {
+    flex: 1 0 auto;
+    padding: 7px 14px;
+    font-size: 14px;
+    font-weight: 500;
+    border-radius: 7px;
+    color: var(--muted);
+}
+.trend-ranges button:hover { color: var(--blue); background: var(--hover); }
+.trend-ranges button[aria-pressed="true"] { background: var(--action); color: white; }
+.trend-plot { position: relative; height: clamp(190px, 23cqw, 260px); margin: 4px 24px 14px; }
+.trend-details summary { border-top: 1px solid var(--line); padding: 13px 24px; justify-content: space-between; }
+.trend-details summary::-webkit-details-marker { display: none; }
+.trend-details[open] summary svg { transform: rotate(180deg); }
+.trend-details .table-wrap { max-height: 310px; border-radius: 0 0 14px 14px; }
+.trend-details thead { position: sticky; top: 0; }
+.trend-details tbody th { background: transparent; }
+.trend-details :is(th, td) { white-space: nowrap; }
+.trend-details :is(th, td):not(:first-child) { text-align: right; }
+@container (max-width: 590px) {
+    .sales-trend { margin-bottom: 14px; }
+    .trend-ranges { width: 100%; }
+    .trend-ranges button { padding: 9px 5px; }
+    .trend-plot { margin-inline: 12px; }
+    .trend-details summary { padding-inline: 16px; }
+}
 .levels { padding: 17px 24px 20px; }
 .level-legend { font-size: 13px; color: var(--muted); gap: 20px; margin-bottom: 11px; }
 .level-legend span { gap: 7px; }
