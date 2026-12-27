@@ -7,15 +7,16 @@
 @else
     <div class="sale-list">
         @foreach ($sales as $sale)
+            @php($localDate = $sale->sale_date->timezone($sale::STORE_TIMEZONE))
             @if ($compact)
-                <a class="sale-row" href="{{ route('dashboard.sales', ['q' => $sale->sale_number]) }}">
+                <a class="sale-row" href="{{ route('sales.show', $sale) }}">
             @else
                 <details @if ($sales->total() === 1) open @endif>
                     <summary class="sale-row">
             @endif
                 <div class="min-w-0">
                     <strong class="block truncate">{{ $sale->customer?->name ?? 'Walk-in' }}</strong>
-                    <small>{{ $sale->sale_number }} · <time datetime="{{ $sale->sale_date->toDateString() }}">{{ $sale->sale_date->format('M j') }}<span class="narrow-hide">, {{ $sale->sale_date->year }}</span></time></small>
+                    <small>{{ $sale->sale_number }} · <time datetime="{{ $localDate->toDateString() }}">{{ $localDate->format('M j') }}<span class="narrow-hide">, {{ $localDate->year }}</span></time></small>
                 </div>
                 <span class="badge {{ $sale->status === 'completed' ? 'good' : '' }}">{{ ucfirst($sale->status) }}</span>
                 <strong class="sale-total">₱{{ number_format((float) $sale->total(), 2) }}</strong>
@@ -41,6 +42,12 @@
                         @empty
                             <p>No payments recorded.</p>
                         @endforelse
+                        <div class="flex flex-wrap gap-5 mt-3">
+                            <a class="inline-link" href="{{ route('sales.show', $sale) }}">View sale <x-store-icon name="arrow" /></a>
+                            @if ($sale->status === 'draft')
+                                <a class="inline-link" href="{{ route('sales.edit', $sale) }}">Edit draft</a>
+                            @endif
+                        </div>
                     </div>
                 </details>
             @endif

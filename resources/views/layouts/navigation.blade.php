@@ -4,7 +4,7 @@
         ['dashboard', 'dashboard', 'Dashboard', 'dashboard'],
         ['products.index', 'products', 'Products', 'products.*'],
         ['dashboard.inventory', 'inventory', 'Inventory', 'dashboard.inventory'],
-        ['dashboard.sales', 'sales', 'Sales', 'dashboard.sales'],
+        ['dashboard.sales', 'sales', 'Sales', ['dashboard.sales', 'sales.*']],
     ];
     if ($account->can('manage-users')) {
         $links[] = ['users.index', 'users', 'Users', 'users.*'];

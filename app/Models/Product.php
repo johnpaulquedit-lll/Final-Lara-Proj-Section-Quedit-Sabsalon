@@ -4,11 +4,13 @@ namespace App\Models;
 
 use Database\Factories\ProductFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 
 #[Fillable([
     'brand_id',
@@ -60,6 +62,39 @@ class Product extends Model
     public function saleItems(): HasMany
     {
         return $this->hasMany(SaleItem::class);
+    }
+
+    /** @return Collection<int, array{product: Product, stock: int, low: bool}> */
+    public static function activeInventory(bool $salesReady = true, string $search = ''): Collection
+    {
+        $products = self::query()->where('is_active', true)->with(['category', 'unit'])
+            ->when($search !== '', function (Builder $query) use ($search): void {
+                $query->where(fn (Builder $query) => $query->whereLike('name', "%{$search}%")
+                    ->orWhereLike('sku', "%{$search}%"));
+            })
+            ->withSum(['receiptItems as received' => fn (Builder $query) => $query
+                ->whereRelation('goodsReceipt', 'status', GoodsReceipt::POSTED)], 'quantity')
+            ->withSum('stockAdjustments as adjusted', 'qty_change')
+            ->orderBy('name')->get();
+
+        $sold = [];
+        if ($salesReady && $products->isNotEmpty()) {
+            $items = SaleItem::query()->select(['id', 'product_id', 'quantity'])
+                ->whereIn('product_id', $products->modelKeys())
+                ->whereIn('sale_id', Sale::query()->select('id')->where('status', Sale::COMPLETED))
+                ->withSum('saleReturns as restocked', 'restock_qty')
+                ->lazyById(500);
+
+            foreach ($items as $item) {
+                $sold[$item->product_id] = ($sold[$item->product_id] ?? 0) + $item->quantity - (int) $item->restocked;
+            }
+        }
+
+        return $products->map(function (Product $product) use ($sold): array {
+            $stock = (int) $product->received + (int) $product->adjusted - ($sold[$product->id] ?? 0);
+
+            return ['product' => $product, 'stock' => $stock, 'low' => $stock <= $product->reorder_level];
+        });
     }
 
     public function stockOnHand(): int

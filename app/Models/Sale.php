@@ -26,6 +26,8 @@ class Sale extends Model
     /** @use HasFactory<SaleFactory> */
     use HasFactory, SoftDeletes;
 
+    public const STORE_TIMEZONE = 'Asia/Manila';
+
     public const DRAFT = 'draft';
 
     public const COMPLETED = 'completed';
@@ -65,11 +67,26 @@ class Sale extends Model
         $total = BigDecimal::of('0.00');
 
         foreach ($this->saleItems as $item) {
-            $line = BigDecimal::of($item->unit_price)->multipliedBy($item->quantity);
-            $total = $total->plus($line)->minus($item->line_discount);
+            $total = $total->plus($item->lineTotal());
         }
 
         return (string) $total;
+    }
+
+    public function refunded(): string
+    {
+        $total = BigDecimal::of('0.00');
+
+        foreach ($this->saleItems->flatMap->saleReturns as $return) {
+            $total = $total->plus($return->refund_amount);
+        }
+
+        return (string) $total;
+    }
+
+    public function netTotal(): string
+    {
+        return (string) BigDecimal::of($this->total())->minus($this->refunded());
     }
 
     /** @return array<string, string> */
