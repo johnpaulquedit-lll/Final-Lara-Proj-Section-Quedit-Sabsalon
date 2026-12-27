@@ -153,6 +153,28 @@ class DashboardTest extends TestCase
             ->assertOk()->assertSeeText('Extension Cord')->assertDontSeeText('Stand Fan');
     }
 
+    public function test_inventory_filters_use_available_stock_and_keep_the_dashboard_low_stock_link(): void
+    {
+        $this->seed();
+        $this->actingAs(User::query()->where('email', 'staff@example.test')->sole());
+        Product::factory()->create(['name' => 'Floor Fan', 'sku' => 'FAN-03', 'reorder_level' => 0]);
+        Product::factory()->create(['name' => 'Inactive Fan', 'is_active' => false]);
+
+        $this->get(route('dashboard.inventory', ['q' => 'fan', 'status' => 'out-of-stock']))
+            ->assertOk()->assertSeeText('1 product found')->assertSeeText('Floor Fan')
+            ->assertDontSeeText('Stand Fan')->assertDontSeeText('Inactive Fan');
+        $this->get(route('dashboard.inventory', ['q' => 'fan', 'status' => 'in-stock']))
+            ->assertOk()->assertSeeText('2 products found')->assertSeeText('Stand Fan')
+            ->assertSeeText('Desk Fan')->assertDontSeeText('Floor Fan');
+        foreach ([['status' => 'low'], ['low' => 1]] as $filters) {
+            $this->get(route('dashboard.inventory', $filters))
+                ->assertOk()->assertSeeText('2 products found')->assertSeeText('Extension Cord')
+                ->assertSeeText('Floor Fan')->assertDontSeeText('Stand Fan');
+        }
+        $this->get(route('dashboard.inventory', ['q' => 'CORD-01', 'status' => 'in-stock']))
+            ->assertOk()->assertSeeText('0 products found')->assertSeeText('No products match these filters.');
+    }
+
     public function test_staff_can_find_a_sale_and_see_payments_returns_and_discounts(): void
     {
         $this->seed();

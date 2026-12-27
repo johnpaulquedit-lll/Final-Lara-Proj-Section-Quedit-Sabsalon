@@ -78,14 +78,17 @@ class DashboardController extends Controller
     public function inventory(Request $request): View
     {
         $search = $request->string('q')->trim()->toString();
-        $low = $request->boolean('low');
+        $status = $request->boolean('low') ? 'low' : $request->string('status')->toString();
         $products = $this->products($this->salesReady(), $search);
 
-        if ($low) {
-            $products = $products->where('low', true);
-        }
+        $products = match ($status) {
+            'in-stock' => $products->where('low', false),
+            'low' => $products->where('low', true),
+            'out-of-stock' => $products->where('stock', '<=', 0),
+            default => $products,
+        };
 
-        return view('dashboard.inventory', compact('products', 'search', 'low'));
+        return view('dashboard.inventory', compact('products', 'search', 'status'));
     }
 
     private function salesReady(): bool

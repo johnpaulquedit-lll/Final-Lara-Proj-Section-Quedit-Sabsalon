@@ -4,6 +4,76 @@ window.Alpine = Alpine;
 
 const pesos = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
 
+function enableLiveSearch(form) {
+    const results = document.getElementById(form.getAttribute('aria-controls'));
+    const count = document.getElementById('result-count');
+    const query = form.elements.namedItem('q');
+    const status = form.elements.namedItem('status');
+    const clear = form.querySelector('a');
+    const error = form.querySelector('[role="alert"]');
+    let timer;
+    let request;
+
+    function search(delay = 0) {
+        clearTimeout(timer);
+        request?.abort();
+        const url = new URL(form.action);
+        if (query.value.trim()) url.searchParams.set('q', query.value.trim());
+        if (status.value) url.searchParams.set('status', status.value);
+
+        clear.hidden = !url.search;
+        error.hidden = true;
+        results.setAttribute('aria-busy', 'true');
+        timer = setTimeout(() => load(url), delay);
+    }
+
+    async function load(url) {
+        request = new AbortController();
+        const { signal } = request;
+        try {
+            const response = await fetch(url, { signal });
+            if (response.redirected) {
+                window.location.assign(url);
+                return;
+            }
+            if (!response.ok) throw new Error('Search request failed');
+
+            const html = await response.text();
+            if (signal.aborted) return;
+            const page = new DOMParser().parseFromString(html, 'text/html');
+            const nextResults = page.getElementById(results.id);
+            const nextCount = page.getElementById(count.id);
+            if (!nextResults || !nextCount) throw new Error('Search results are missing');
+
+            results.replaceChildren(...nextResults.children);
+            count.textContent = nextCount.textContent;
+            history.replaceState(history.state, '', url);
+        } catch {
+            if (!signal.aborted) error.hidden = false;
+        } finally {
+            if (!signal.aborted) results.removeAttribute('aria-busy');
+        }
+    }
+
+    query.addEventListener('input', () => search(300));
+    status.addEventListener('change', () => search());
+    form.addEventListener('submit', event => {
+        if (!error.hidden) return;
+        event.preventDefault();
+        search();
+    });
+    clear.addEventListener('click', event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        query.value = '';
+        status.value = '';
+        query.focus();
+        search();
+    });
+}
+
+document.querySelectorAll('form[data-live-search]').forEach(enableLiveSearch);
+
 Alpine.data('salesChart', (history) => {
     let chart;
     const dates = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });

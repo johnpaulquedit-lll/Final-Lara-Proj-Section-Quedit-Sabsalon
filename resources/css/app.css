@@ -280,6 +280,12 @@ html { color-scheme: dark; background: #040509; }
 .store-button.danger:hover { border-color: currentColor; background-color: #3a1720; }
 .filters { flex-wrap: wrap; gap: 12px; padding: 20px 24px; border-bottom: 1px solid var(--line); }
 .filters .query { position: relative; min-width: 170px; width: min(100%, 340px); }
+.filters[data-live-search] .query { flex: 1 1 320px; }
+.filters[data-live-search] button svg { display: none; }
+.filters [hidden] { display: none; }
+.search-error { flex-basis: 100%; color: var(--danger); font-size: 14px; }
+#search-results { border-radius: 0 0 14px 14px; overflow: hidden; }
+#search-results[aria-busy] { opacity: .65; cursor: progress; }
 .query svg { color: var(--muted); position: absolute; left: 13px; top: 12px; }
 .store-input, .filters input, .filters select, .field-grid select {
     min-height: 42px;
@@ -529,5 +535,12 @@ html { color-scheme: dark; background: #040509; }
     .field-grid { grid-template-columns: 1fr; gap: 18px; }
     .filters { gap: 8px; }
     .filters .inline-link { font-size: 13px; }
+    .filters[data-live-search] .query { flex-basis: 100%; }
+    .filters[data-live-search] .query svg, .filters[data-live-search] button span { display: none; }
+    .filters[data-live-search] .query input { padding-left: 12px; }
+    .filters[data-live-search] select { flex-grow: 1; }
+    .filters[data-live-search] button { width: 42px; }
+    .filters[data-live-search] button svg { display: block; }
+    .filters[data-live-search] .inline-link { min-height: 42px; }
     .store-button { padding-inline: 12px; }
 }
