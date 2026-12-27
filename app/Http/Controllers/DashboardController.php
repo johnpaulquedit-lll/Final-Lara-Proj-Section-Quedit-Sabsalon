@@ -17,27 +17,62 @@ class DashboardController extends Controller
         $salesReady = $this->salesReady();
         $products = $this->products($salesReady);
         $sales = $salesReady ? Sale::query()->with(['customer', 'saleItems'])->latest('sale_date')->latest('id')->limit(6)->get() : collect();
-        $completed = 0;
-        $netSales = BigDecimal::of('0.00');
-
-        if ($salesReady) {
-            $orders = Sale::query()->where('status', Sale::COMPLETED)
-                ->with('saleItems.saleReturns')->lazyById(100);
-
-            foreach ($orders as $order) {
-                $completed++;
-                $netSales = $netSales->plus($order->netTotal());
-            }
-        }
 
         return view('dashboard', [
             'products' => $products,
             'lowCount' => $products->where('low', true)->count(),
             'sales' => $sales,
             'salesReady' => $salesReady,
+            ...$this->salesSummary($salesReady),
+        ]);
+    }
+
+    /**
+     * @return array{completed: int, netSales: string, dailySales: list<array{date: string, completed: int, salesCents: int, refundCents: int}>}
+     */
+    private function salesSummary(bool $salesReady): array
+    {
+        if (! $salesReady) {
+            return ['completed' => 0, 'netSales' => '0.00', 'dailySales' => []];
+        }
+
+        $today = now(Sale::STORE_TIMEZONE)->toImmutable();
+        $days = [];
+        for ($offset = 89; $offset >= 0; $offset--) {
+            $date = $today->subDays($offset)->toDateString();
+            $days[$date] = ['date' => $date, 'completed' => 0, 'salesCents' => 0, 'refundCents' => 0];
+        }
+
+        $completed = 0;
+        $netSales = BigDecimal::of('0.00');
+        $orders = Sale::query()->where('status', Sale::COMPLETED)
+            ->with('saleItems.saleReturns')->lazyById(100);
+
+        foreach ($orders as $order) {
+            $completed++;
+            $total = BigDecimal::of($order->total());
+            $netSales = $netSales->plus($total);
+            $date = ($order->completed_at ?? $order->sale_date)->timezone(Sale::STORE_TIMEZONE)->toDateString();
+            if (isset($days[$date])) {
+                $days[$date]['completed']++;
+                $days[$date]['salesCents'] += $total->multipliedBy(100)->toInt();
+            }
+
+            foreach ($order->saleItems->flatMap->saleReturns as $return) {
+                $refund = BigDecimal::of($return->refund_amount);
+                $netSales = $netSales->minus($refund);
+                $returnDate = $return->returned_at->timezone(Sale::STORE_TIMEZONE)->toDateString();
+                if (isset($days[$returnDate])) {
+                    $days[$returnDate]['refundCents'] += $refund->multipliedBy(100)->toInt();
+                }
+            }
+        }
+
+        return [
             'completed' => $completed,
             'netSales' => (string) $netSales,
-        ]);
+            'dailySales' => array_values($days),
+        ];
     }
 
     public function inventory(Request $request): View

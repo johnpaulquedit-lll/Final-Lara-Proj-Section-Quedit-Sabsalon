@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\Product;
 use App\Models\Sale;
+use App\Models\SaleItem;
+use App\Models\SaleReturn;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -43,27 +45,89 @@ class DashboardTest extends TestCase
     {
         $staff = User::factory()->create();
 
-        $this->actingAs($staff)->get(route('dashboard'))
+        $response = $this->actingAs($staff)->get(route('dashboard'))
             ->assertOk()->assertSeeText('No active products yet.')
             ->assertSeeText('No sales recorded yet.')->assertViewHas('netSales', '0.00')
             ->assertDontSee(route('users.index'));
+
+        $days = collect($response->viewData('dailySales'));
+        $this->assertCount(90, $days);
+        $this->assertSame(0, $days->sum('completed'));
+        $this->assertSame(0, $days->sum('salesCents'));
+        $this->assertSame(0, $days->sum('refundCents'));
     }
 
     #[TestWith(['admin@example.test'])]
     #[TestWith(['staff@example.test'])]
     public function test_both_roles_see_posted_stock_and_completed_sales_after_refunds(string $email): void
     {
+        $this->travelTo(now('UTC')->setDate(2027, 4, 1)->setTime(16, 1));
         $this->seed();
         $user = User::query()->where('email', $email)->sole();
 
         $response = $this->actingAs($user)->get(route('dashboard'));
 
         $response->assertOk()->assertSeeText('Extension Cord')->assertSeeText('DEMO-011')
+            ->assertSeeText('Daily net sales')->assertSeeText('Daily breakdown')
             ->assertSeeText('₱7,575.50')->assertViewHas('completed', 10)->assertViewHas('lowCount', 1);
+        $days = collect($response->viewData('dailySales'))->keyBy('date');
+        $this->assertSame(10, $days->sum('completed'));
+        $this->assertSame(389700, $days['2027-03-23']['salesCents']);
+        $this->assertSame(31900, $days['2027-03-24']['salesCents']);
+        $this->assertSame(129900, $days['2027-03-24']['refundCents']);
+        $this->assertSame(757550, $days->sum('salesCents') - $days->sum('refundCents'));
+        $this->assertSame(10, $days->take(-30)->sum('completed'));
+        $this->assertSame(6, $days->take(-7)->sum('completed'));
+        $this->assertSame(0, $days['2027-04-02']['completed']);
         $rows = $response->viewData('products');
         $this->assertCount(10, $rows);
         $this->assertSame(9, $rows->firstWhere('product.sku', 'FAN-01')['stock']);
         $this->assertSame(2, $rows->firstWhere('product.sku', 'CORD-01')['stock']);
+    }
+
+    public function test_chart_groups_by_manila_completion_date_and_keeps_recent_refunds_on_older_sales(): void
+    {
+        $this->travelTo(now('UTC')->setDate(2026, 12, 31)->setTime(16, 15));
+        $oldDate = now()->subDays(90);
+        $old = Sale::factory()->completed()->create(['sale_date' => $oldDate, 'completed_at' => $oldDate]);
+        $item = SaleItem::factory()->for($old)->create(['quantity' => 1, 'unit_price' => '29.95']);
+        SaleReturn::factory()->for($item)->create(['refund_amount' => '29.95']);
+
+        foreach (['10.01', '20.02'] as $price) {
+            $sale = Sale::factory()->completed()->create([
+                'sale_date' => now()->subDays(2),
+                'completed_at' => now()->subMinutes(16),
+            ]);
+            SaleItem::factory()->for($sale)->create(['quantity' => 1, 'unit_price' => $price]);
+        }
+
+        $response = $this->actingAs($old->user)->get(route('dashboard'));
+
+        $response->assertOk()->assertViewHas('completed', 3)->assertViewHas('netSales', '30.03');
+        $days = collect($response->viewData('dailySales'));
+        $this->assertCount(90, $days);
+        $this->assertSame('2026-10-04', $days->first()['date']);
+        $this->assertSame(2, $days->sum('completed'));
+        $this->assertSame(3003, $days->sum('salesCents'));
+        $this->assertSame(3003, $days->firstWhere('date', '2026-12-31')['salesCents']);
+        $this->assertSame(['date' => '2027-01-01', 'completed' => 0, 'salesCents' => 0, 'refundCents' => 2995], $days->last());
+    }
+
+    public function test_chart_uses_the_sale_date_when_completion_time_is_missing_and_excludes_cancelled_sales(): void
+    {
+        $this->travelTo(now('UTC')->setDate(2026, 12, 27)->startOfDay());
+        $sale = Sale::factory()->create(['status' => Sale::COMPLETED, 'sale_date' => now()->subDays(89)]);
+        SaleItem::factory()->for($sale)->create(['quantity' => 2, 'unit_price' => '39.95', 'line_discount' => '0.05']);
+        $cancelled = Sale::factory()->create(['status' => Sale::CANCELLED]);
+        SaleItem::factory()->for($cancelled)->create();
+
+        $response = $this->actingAs($sale->user)->get(route('dashboard'));
+
+        $response->assertOk()->assertViewHas('completed', 1)->assertViewHas('netSales', '79.85');
+        $days = collect($response->viewData('dailySales'));
+        $this->assertSame(7985, $days->first()['salesCents']);
+        $this->assertSame(0, $days->last()['completed']);
+        $this->assertSame(7985, $days->sum('salesCents'));
     }
 
     public function test_low_stock_includes_the_threshold_and_omits_archived_and_inactive_products(): void
@@ -106,6 +170,7 @@ class DashboardTest extends TestCase
 
     public function test_archived_sales_do_not_affect_net_sales_or_stock(): void
     {
+        $this->travelTo(now('UTC')->setDate(2026, 12, 27)->startOfDay());
         $this->seed();
         $sale = Sale::query()->where('sale_number', 'DEMO-001')->sole();
         $sale->delete();
@@ -113,6 +178,9 @@ class DashboardTest extends TestCase
         $response = $this->actingAs($sale->user)->get(route('dashboard'));
 
         $response->assertOk()->assertViewHas('completed', 9)->assertSeeText('₱4,977.50');
+        $days = collect($response->viewData('dailySales'));
+        $this->assertSame(497750, $days->sum('salesCents'));
+        $this->assertSame(0, $days->sum('refundCents'));
         $this->assertSame(11, $response->viewData('products')->firstWhere('product.sku', 'FAN-01')['stock']);
     }
 }

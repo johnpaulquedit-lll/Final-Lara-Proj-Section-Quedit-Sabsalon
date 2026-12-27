@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Models\Sale;
+use App\Models\SaleReturn;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
@@ -22,8 +23,6 @@ class SalesSeeder extends Seeder
         DB::transaction(function (): void {
             $staff = User::query()->where('email', 'staff@example.test')->firstOrFail();
             $customers = $this->seedCustomers();
-            $firstSale = CarbonImmutable::parse('2026-12-03 10:00:00');
-
             $orders = [
                 [$customers[0], Sale::PICKUP, Payment::CASH, [['FAN-01', 3, '0.00']]],
                 [null, Sale::PICKUP, Payment::CASH, [['BATT-01', 2, '0.00'], ['BULB-01', 1, '9.00']]],
@@ -38,20 +37,30 @@ class SalesSeeder extends Seeder
                 [$customers[9], Sale::DELIVERY, null, [['FAN-02', 2, '0.00']]],
             ];
 
+            $now = CarbonImmutable::now(Sale::STORE_TIMEZONE);
+            $firstSale = $now->subDays(count($orders) - 1)->setTime(10, 0);
+
             foreach ($orders as $index => [$customer, $fulfillment, $method, $items]) {
-                $date = $firstSale->addDays($index);
+                $date = $firstSale->addDays($index)->min($now)->timezone(config('app.timezone'));
                 $number = sprintf('DEMO-%03d', $index + 1);
-                $sale = Sale::withTrashed()->firstOrCreate(['sale_number' => $number], [
+                $details = [
                     'customer_id' => $customer?->id,
                     'user_id' => $staff->id,
                     'status' => $method === null ? Sale::DRAFT : Sale::COMPLETED,
                     'fulfillment' => $fulfillment,
                     'delivery_address' => $fulfillment === Sale::DELIVERY ? $customer->address : null,
+                ];
+                $sale = Sale::withTrashed()->firstOrCreate(['sale_number' => $number], [
+                    ...$details,
                     'sale_date' => $date,
                     'completed_at' => $method === null ? null : $date->addMinutes(5),
                 ]);
 
                 if (! $sale->wasRecentlyCreated) {
+                    if (! $sale->trashed() && $sale->fill($details)->isClean()) {
+                        $this->refreshDemoDates($sale, $date, $method);
+                    }
+
                     continue;
                 }
 
@@ -90,6 +99,42 @@ class SalesSeeder extends Seeder
                     ]);
                 }
             }
+        });
+    }
+
+    private function refreshDemoDates(Sale $sale, CarbonImmutable $date, ?string $method): void
+    {
+        if ($sale->sale_date->greaterThanOrEqualTo($date)
+            || $sale->sale_date->timezone(Sale::STORE_TIMEZONE)->isSameDay($date->timezone(Sale::STORE_TIMEZONE))) {
+            return;
+        }
+
+        $sale->load(['payments', 'saleItems.saleReturns']);
+        $returns = $sale->saleItems->flatMap->saleReturns;
+        if ($sale->payments->count() !== ($method === null ? 0 : 1)
+            || $returns->count() !== ($sale->sale_number === 'DEMO-001' ? 1 : 0)) {
+            return;
+        }
+
+        foreach ([$sale, ...$sale->saleItems, ...$sale->payments, ...$returns] as $record) {
+            if (! $record->updated_at || ! $record->created_at?->equalTo($record->updated_at)) {
+                return;
+            }
+        }
+
+        $payment = $sale->payments->first();
+        $return = $returns->first();
+        if ($payment?->method !== $method
+            || ($payment && ! $sale->completed_at?->equalTo($payment->paid_at))
+            || ($return && ! $return->returned_at->equalTo($sale->sale_date->addDay()))) {
+            return;
+        }
+
+        // Keep the original timestamps so a later seed can still distinguish staff edits.
+        Sale::withoutTimestampsOn([Sale::class, Payment::class, SaleReturn::class], function () use ($sale, $date, $payment, $return): void {
+            $sale->update(['sale_date' => $date, 'completed_at' => $payment ? $date->addMinutes(5) : null]);
+            $payment?->update(['paid_at' => $sale->completed_at]);
+            $return?->update(['returned_at' => $date->addDay()]);
         });
     }
 
