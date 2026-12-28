@@ -38,7 +38,8 @@
                             <small>{{ $product->sku }}</small>
                         </td>
                         <td class="narrow-hide">{{ $product->category->name }}</td>
-                        <td>{{ $row['stock'] }} {{ $product->unit->code }}</td>
+                        <td><a class="inline-link" href="{{ route('inventory.history', ['product' => $product->id]) }}"
+                               aria-label="Stock history for {{ $product->sku }}, {{ $row['stock'] }} on hand">{{ $row['stock'] }} {{ $product->unit->code }}</a></td>
                         <td>{{ $product->reorder_level }}</td>
                         <td><span class="badge {{ $row['low'] ? 'warning' : 'good' }}">{{ $row['stock'] <= 0 ? 'Out of stock' : ($row['low'] ? 'Low stock' : 'In stock') }}</span></td>
                     </tr>

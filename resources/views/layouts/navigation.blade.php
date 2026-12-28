@@ -3,7 +3,7 @@
     $links = [
         ['dashboard', 'dashboard', 'Dashboard', 'dashboard'],
         ['products.index', 'products', 'Products', 'products.*'],
-        ['dashboard.inventory', 'inventory', 'Inventory', 'dashboard.inventory'],
+        ['dashboard.inventory', 'inventory', 'Inventory', ['dashboard.inventory', 'inventory.*', 'adjustments.*', 'receipts.*', 'suppliers.*']],
         ['dashboard.sales', 'sales', 'Sales', ['dashboard.sales', 'sales.*']],
     ];
     if ($account->can('manage-users')) {
