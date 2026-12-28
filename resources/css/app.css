@@ -367,6 +367,18 @@ html { color-scheme: dark; background: #040509; }
 .line-summary { margin-top: 12px; flex-wrap: wrap; }
 .line-summary strong { margin-left: auto; }
 .sale-line .muted { font-size: 13px; }
+.sale-warning { margin-top: 10px; font-size: 14px; color: var(--warn); }
+.cash-balance {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    margin-top: 14px;
+    font-size: 14px;
+    color: var(--green);
+}
+.cash-balance strong { font-size: 18px; text-align: right; }
+.cash-balance.short { color: var(--warn); }
 .receipt-actions { margin-top: 0; padding: 18px 24px; }
 .return-entry summary { min-height: 32px; align-items: center; }
 .return-entry summary::-webkit-details-marker { display: none; }

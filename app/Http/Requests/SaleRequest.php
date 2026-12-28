@@ -26,6 +26,10 @@ class SaleRequest extends FormRequest
             'status' => ['required', Rule::in([Sale::DRAFT, Sale::COMPLETED])],
             'quoted_total' => ['exclude_unless:status,completed', 'nullable', 'regex:/^\d{1,10}(?:\.\d{1,2})?$/D'],
             'payment_method' => ['exclude_unless:status,completed', 'required', Rule::in([Payment::CASH, Payment::GCASH, Payment::CARD])],
+            'cash_received' => [
+                'exclude_unless:status,completed', 'exclude_unless:payment_method,cash',
+                'nullable', 'regex:/^\d{1,10}(?:\.\d{1,2})?$/D',
+            ],
             'reference_no' => ['exclude_unless:status,completed', 'nullable', 'string', 'max:255'],
         ];
     }
@@ -41,6 +45,7 @@ class SaleRequest extends FormRequest
             'items.*.quantity.between' => 'Enter a positive quantity for item :position.',
             'items.*.line_discount.regex' => 'Enter a non-negative discount with up to two decimal places for item :position.',
             'quoted_total.regex' => 'Check the quantities and discounts. The total must be between ₱0.00 and ₱9,999,999,999.99.',
+            'cash_received.regex' => 'Enter a non-negative cash amount with up to two decimal places.',
         ];
     }
 }

@@ -196,8 +196,10 @@ Alpine.data('salesChart', (history) => {
     };
 });
 
-Alpine.data('saleForm', (products, initialItems) => ({
+Alpine.data('saleForm', (products, initialItems, paymentMethod, cashReceived) => ({
     products,
+    paymentMethod,
+    cashReceived,
     items: [],
     nextKey: 0,
     submitting: false,
@@ -225,11 +227,42 @@ Alpine.data('saleForm', (products, initialItems) => ({
     gross(item) {
         return this.cents(products[item.product_id]?.price) * item.quantity;
     },
+    itemError(item) {
+        if (!item.product_id) return '';
+        if (!products[item.product_id]) return 'Product unavailable. Choose another.';
+        if (this.items.filter(row => String(row.product_id) === String(item.product_id)).length > 1) {
+            return 'Combine this product on one line.';
+        }
+        if (this.cents(item.line_discount) > this.gross(item)) {
+            return 'Discount exceeds the price of these items.';
+        }
+        return '';
+    },
+    exceedsStock(item) {
+        return Number(item.quantity) > products[item.product_id]?.available;
+    },
+    get invalidItems() {
+        return this.items.some(item => this.itemError(item)) || this.total > 999999999999;
+    },
+    get shortStock() {
+        return this.items.some(item => this.exceedsStock(item));
+    },
     get subtotal() {
         return this.items.reduce((sum, item) => sum + this.gross(item), 0);
     },
     get discount() {
         return this.items.reduce((sum, item) => sum + this.cents(item.line_discount), 0);
+    },
+    get total() {
+        return this.subtotal - this.discount;
+    },
+    get invalidCash() {
+        return this.paymentMethod === 'cash' && this.cashReceived !== ''
+            && !/^\d{1,10}(?:\.\d{1,2})?$/.test(this.cashReceived);
+    },
+    get changeDue() {
+        if (this.paymentMethod !== 'cash' || this.cashReceived === '') return 0;
+        return this.cents(this.cashReceived) - this.total;
     },
 }));
 

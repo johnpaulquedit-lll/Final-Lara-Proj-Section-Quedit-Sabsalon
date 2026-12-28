@@ -188,6 +188,9 @@ class SaleController extends Controller
             if ($completing && isset($data['quoted_total']) && ! $total->isEqualTo($data['quoted_total'])) {
                 throw ValidationException::withMessages(['items' => 'Prices have changed. Review the updated total before completing the sale.']);
             }
+            if (isset($data['cash_received']) && $total->isGreaterThan($data['cash_received'])) {
+                throw ValidationException::withMessages(['cash_received' => 'Cash received is less than the sale total. Collect the remaining amount or save a draft.']);
+            }
 
             $customerId = $data['customer_id'] ?? null;
             if (isset($data['customer_name'])) {

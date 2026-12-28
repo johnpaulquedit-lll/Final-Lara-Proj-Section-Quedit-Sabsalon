@@ -19,11 +19,12 @@
     @else
         @php($initialItems = old('items', $items))
         @php($minimumItems = auth()->user()->can('delete-records') ? 1 : max(1, $items->count()))
-        <form class="sale-workspace" method="POST" x-data="saleForm(@js($products), @js($initialItems))"
+        <form class="sale-workspace" method="POST"
+              x-data="saleForm(@js($products), @js($initialItems), @js(old('payment_method', 'cash')), @js(old('cash_received') ?? ''))"
               @submit="if (submitting) { $event.preventDefault() } else { submitting = true }" @pageshow.window="submitting = false"
               action="{{ $sale->exists ? route('sales.update', $sale) : route('sales.store') }}">
             @csrf
-            <input type="hidden" name="quoted_total" :value="((subtotal - discount) / 100).toFixed(2)">
+            <input type="hidden" name="quoted_total" :value="(total / 100).toFixed(2)">
             @if ($sale->exists)
                 @method('PATCH')
             @endif
@@ -94,11 +95,14 @@
                             <div class="line-summary">
                                 <span class="muted" x-show="products[item.product_id]"
                                       x-text="products[item.product_id] ? money(cents(products[item.product_id].price)) + ' each · ' + products[item.product_id].available + ' ' + products[item.product_id].unit + ' available' : ''"></span>
-                                <span class="muted" x-show="item.product_id && !products[item.product_id]">Product unavailable. Choose another.</span>
                                 <button type="button" class="inline-link" x-show="items.length > {{ $minimumItems }}" @click="items.splice(index, 1)"
                                         :aria-label="'Remove item ' + (index + 1)">Remove</button>
-                                <strong x-text="money(gross(item) - cents(item.line_discount))"></strong>
+                                <strong x-text="itemError(item) ? '—' : money(gross(item) - cents(item.line_discount))"></strong>
                             </div>
+                            <p class="sale-warning" role="status" x-show="itemError(item)" x-text="itemError(item)"></p>
+                            <p class="sale-warning" role="status" x-show="!itemError(item) && exceedsStock(item)">
+                                Not enough stock. Reduce the quantity or save a draft.
+                            </p>
                         </div>
                     </template>
                     <noscript><p class="notice error">Enable JavaScript to enter sale items and calculate totals.</p></noscript>
@@ -111,25 +115,41 @@
                     <dl class="sale-totals" aria-live="polite">
                         <div><dt>Subtotal</dt><dd x-text="money(subtotal)"></dd></div>
                         <div><dt>Discount</dt><dd x-text="money(discount)"></dd></div>
-                        <div class="amount-due"><dt>Total</dt><dd x-text="money(subtotal - discount)"></dd></div>
+                        <div class="amount-due"><dt>Total</dt><dd x-text="invalidItems ? '—' : money(total)"></dd></div>
                     </dl>
-                    <div class="field-grid" x-data="{ method: @js(old('payment_method', 'cash')) }">
+                    <p class="sale-warning" role="status" x-cloak x-show="total > 999999999999">The total exceeds ₱9,999,999,999.99.</p>
+                    <div class="field-grid">
                         <div>
                             <x-input-label for="payment_method" value="Payment method" />
-                            <select name="payment_method" id="payment_method" x-model="method">
+                            <select name="payment_method" id="payment_method" x-model="paymentMethod">
                                 <option value="cash">Cash</option>
                                 <option value="gcash">GCash</option>
                                 <option value="card">Card</option>
                             </select>
                         </div>
-                        <div x-cloak x-show="method !== 'cash'">
+                        <div x-cloak x-show="paymentMethod === 'cash'">
+                            <x-input-label for="cash_received" value="Cash received (₱)" />
+                            <input class="store-input" type="text" inputmode="decimal" name="cash_received" id="cash_received"
+                                   autocomplete="off" placeholder="Leave blank for exact cash" x-model="cashReceived"
+                                   :disabled="paymentMethod !== 'cash'" :aria-invalid="invalidCash || changeDue < 0" aria-describedby="cash-feedback">
+                            <div id="cash-feedback" aria-live="polite">
+                                <p class="sale-warning" x-show="invalidCash">Enter a cash amount with up to two decimal places.</p>
+                                <div class="cash-balance" :class="{ 'short': changeDue < 0 }" x-show="!invalidCash && !invalidItems">
+                                    <span x-text="changeDue < 0 ? 'Still due' : 'Change due'"></span>
+                                    <strong x-text="money(Math.abs(changeDue))"></strong>
+                                </div>
+                            </div>
+                        </div>
+                        <div x-cloak x-show="paymentMethod !== 'cash'">
                             <x-input-label for="reference_no" value="Payment reference (optional)" />
-                            <x-text-input type="text" id="reference_no" name="reference_no" :value="old('reference_no')" maxlength="255" />
+                            <x-text-input type="text" id="reference_no" name="reference_no" :value="old('reference_no')" maxlength="255"
+                                          x-bind:disabled="paymentMethod === 'cash'" />
                         </div>
                     </div>
                     <div class="checkout-actions">
-                        <button class="store-button primary" type="submit" name="status" value="completed">Complete sale</button>
-                        <button class="store-button" type="submit" name="status" value="draft">Save draft</button>
+                        <button class="store-button primary" type="submit" name="status" value="completed"
+                                :disabled="invalidItems || shortStock || invalidCash || changeDue < 0">Complete sale</button>
+                        <button class="store-button" type="submit" name="status" value="draft" :disabled="invalidItems">Save draft</button>
                     </div>
                     <p class="muted">Complete the sale after receiving payment. Drafts leave stock unchanged.</p>
                 </div>

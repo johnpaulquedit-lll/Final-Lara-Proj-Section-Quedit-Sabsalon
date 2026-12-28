@@ -57,6 +57,72 @@ class SaleManagementTest extends TestCase
             ->assertDontSeeText('Deleted product');
     }
 
+    public function test_sales_search_combines_receipt_number_or_customer_with_status_and_shows_the_count(): void
+    {
+        $this->seed();
+        $this->actingAs(User::query()->where('email', 'staff@example.test')->sole());
+
+        $this->get(route('sales.index', ['q' => 'DEMO', 'status' => 'draft']))
+            ->assertOk()->assertSeeText('1 sale found')->assertSeeText('DEMO-011')->assertDontSeeText('DEMO-001');
+        $this->get(route('sales.index', ['q' => 'Ana Reyes', 'status' => 'completed']))
+            ->assertOk()->assertSeeText('1 sale found')->assertSeeText('DEMO-001')->assertDontSeeText('DEMO-011');
+        $this->get(route('sales.index', ['q' => 'Ana Reyes', 'status' => 'draft']))
+            ->assertOk()->assertSeeText('0 sales found')->assertSeeText('No sales match these filters.');
+    }
+
+    #[TestWith(['19.89'])]
+    #[TestWith(['19.999'])]
+    #[TestWith(['-1'])]
+    public function test_invalid_or_insufficient_cash_does_not_create_a_sale_or_move_stock(string $cash): void
+    {
+        $product = $this->stockedProduct();
+        $this->actingAs(User::factory()->create())->post(route('sales.store'), [
+            'fulfillment' => Sale::PICKUP, 'status' => Sale::COMPLETED,
+            'payment_method' => Payment::CASH, 'cash_received' => $cash,
+            'items' => [['product_id' => $product->id, 'quantity' => 2, 'line_discount' => '0.10']],
+        ])->assertSessionHasErrors('cash_received');
+
+        $this->assertDatabaseCount('sales', 0);
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertSame(5, $product->stockOnHand());
+    }
+
+    #[TestWith(['19.90'])]
+    #[TestWith(['50.00'])]
+    public function test_cash_payment_records_only_the_discounted_sale_total(string $cash): void
+    {
+        $product = $this->stockedProduct();
+        $this->actingAs(User::factory()->create())->post(route('sales.store'), [
+            'fulfillment' => Sale::PICKUP, 'status' => Sale::COMPLETED,
+            'payment_method' => Payment::CASH, 'cash_received' => $cash,
+            'items' => [['product_id' => $product->id, 'quantity' => 2, 'line_discount' => '0.10']],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('19.90', Payment::query()->sole()->amount);
+        $this->assertSame(3, $product->stockOnHand());
+    }
+
+    public function test_cash_input_is_ignored_for_drafts_and_non_cash_payments(): void
+    {
+        $product = $this->stockedProduct();
+        $data = [
+            'fulfillment' => Sale::PICKUP, 'cash_received' => '0.01',
+            'items' => [['product_id' => $product->id, 'quantity' => 1]],
+        ];
+        $this->actingAs(User::factory()->create())->post(route('sales.store'), $data + [
+            'status' => Sale::DRAFT, 'payment_method' => Payment::CASH,
+        ])->assertSessionHasNoErrors();
+        $draft = Sale::query()->sole();
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertSame(5, $product->stockOnHand());
+
+        $this->patch(route('sales.update', $draft), $data + [
+            'status' => Sale::COMPLETED, 'payment_method' => Payment::GCASH, 'reference_no' => 'GC-51',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('GC-51', $draft->payments()->sole()->reference_no);
+        $this->assertSame(4, $product->stockOnHand());
+    }
+
     public function test_staff_can_save_modify_and_complete_a_walk_in_draft_once_at_the_saved_price(): void
     {
         $staff = User::factory()->create();
