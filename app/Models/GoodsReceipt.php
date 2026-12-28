@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Brick\Math\BigDecimal;
 use Database\Factories\GoodsReceiptFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -42,6 +43,17 @@ class GoodsReceipt extends Model
     public function receiptItems(): HasMany
     {
         return $this->hasMany(ReceiptItem::class);
+    }
+
+    public function totalCost(): string
+    {
+        $total = BigDecimal::of('0.00');
+
+        foreach ($this->receiptItems as $item) {
+            $total = $total->plus(BigDecimal::of($item->unit_cost)->multipliedBy($item->quantity));
+        }
+
+        return (string) $total;
     }
 
     /** @return array<string, string> */

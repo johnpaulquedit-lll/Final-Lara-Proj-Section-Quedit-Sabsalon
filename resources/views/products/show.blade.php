@@ -47,6 +47,10 @@
                     </form>
                 </dialog>
             @endcan
+            <a class="store-button" href="{{ route('inventory.history', ['product' => $product->id]) }}">Stock history</a>
+            @if ($product->is_active)
+                <a class="store-button" href="{{ route('adjustments.create', ['product' => $product->id]) }}">Adjust stock</a>
+            @endif
             <a class="store-button primary" href="{{ route('products.edit', $product) }}">Edit product</a>
         </div>
     </section>
