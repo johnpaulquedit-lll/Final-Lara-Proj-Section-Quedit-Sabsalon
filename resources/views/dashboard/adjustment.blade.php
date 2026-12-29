@@ -55,7 +55,7 @@
                         <x-store-icon name="arrow" />
                         <span class="muted">After adjustment</span><strong x-text="after" :class="after < 0 ? 'text-(--danger)' : 'text-(--blue)'"></strong>
                     </div>
-                    <p class="sale-warning" x-show="after < 0">You cannot remove more units than are on hand.</p>
+                    <p class="mt-2.5 text-sm text-(--warn)" x-show="after < 0">You cannot remove more units than are on hand.</p>
                 </div>
             </div>
             <div class="mt-6 flex flex-wrap justify-end gap-3">

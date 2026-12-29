@@ -253,6 +253,27 @@ class InventoryManagementTest extends TestCase
         $this->assertSame([11, 12], $history->viewData('movements')->pluck('balance')->all());
     }
 
+    public function test_stock_history_uses_the_posting_date_and_keeps_backdated_damage_before_a_sale(): void
+    {
+        $this->freezeTime();
+        $this->actingAs(User::factory()->create());
+        $product = Product::factory()->create();
+        $receipt = GoodsReceipt::factory()->posted()->create([
+            'received_at' => now()->subDays(8), 'posted_at' => now()->subDays(4),
+        ]);
+        ReceiptItem::factory()->for($product)->for($receipt)->create(['quantity' => 12]);
+        $sale = Sale::factory()->completed()->create(['completed_at' => now()->subDay()]);
+        $line = SaleItem::factory()->for($product)->for($sale)->create(['quantity' => 3]);
+        SaleReturn::factory()->for($line)->create(['restock_qty' => 1]);
+        StockAdjustment::factory()->for($product)->create(['adjusted_at' => now()->subDays(2), 'qty_change' => -1]);
+
+        $entries = $this->get(route('inventory.history', ['product' => $product->id]))->assertOk()->viewData('movements');
+
+        $this->assertSame(['Restock', 'Sale', 'Adjustment', 'Delivery'], $entries->pluck('kind')->all());
+        $this->assertSame([9, 8, 11, 12], $entries->pluck('balance')->all());
+        $this->assertTrue($entries->last()->occurred_at->equalTo($receipt->posted_at));
+    }
+
     public function test_running_balances_include_earlier_pages_and_stay_separate_per_product(): void
     {
         $this->freezeTime();
