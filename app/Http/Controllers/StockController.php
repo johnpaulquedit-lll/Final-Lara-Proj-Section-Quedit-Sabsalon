@@ -5,10 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\GoodsReceipt;
 use App\Models\Product;
 use App\Models\Sale;
-use App\Models\StockAdjustment;
-use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -57,48 +58,99 @@ class StockController extends Controller
     public function history(Request $request): View
     {
         $productId = $request->integer('product');
-        $movements = DB::query()->fromSub($this->movements(), 'moves')
-            ->join('products', 'products.id', '=', 'moves.product_id')
-            ->join('users', 'users.id', '=', 'moves.user_id')
-            ->join('units', 'units.id', '=', 'products.unit_id')
-            ->when($productId, fn (Builder $query) => $query->where('moves.product_id', $productId))
-            ->select('moves.*', 'products.name', 'products.sku', 'products.deleted_at', 'users.name as operator', 'units.code')
-            ->selectRaw('SUM(delta) OVER (PARTITION BY product_id ORDER BY occurred_at, priority, entry_id ROWS UNBOUNDED PRECEDING) AS balance')
-            ->orderByDesc('occurred_at')->orderByDesc('priority')->orderByDesc('entry_id')
-            ->paginate(20)->withQueryString();
+        $products = Product::withTrashed()->orderBy('name')->get(['id', 'sku', 'name', 'unit_id', 'deleted_at']);
+        $selected = $productId ? $products->where('id', $productId) : $products;
+        $selected->load([
+            'unit:id,code',
+            'receiptItems' => fn (HasMany $items) => $items
+                ->whereRelation('goodsReceipt', 'status', GoodsReceipt::POSTED)
+                ->with(['goodsReceipt.supplier:id,name', 'goodsReceipt.user:id,name']),
+            'saleItems' => fn (HasMany $items) => $items
+                ->whereIn('sale_id', Sale::query()->select('id')->where('status', Sale::COMPLETED))
+                ->with(['sale.user:id,name', 'saleReturns.user:id,name']),
+            'stockAdjustments.user:id,name',
+        ]);
+
+        $movements = $selected->toBase()->flatMap(fn (Product $product) => $this->movements($product))
+            ->sortBy([['occurred_at', 'asc'], ['priority', 'asc'], ['entry_id', 'asc']]);
+
+        $balances = [];
+        foreach ($movements as $entry) {
+            $balances[$entry->product_id] = ($balances[$entry->product_id] ?? 0) + $entry->delta;
+            $entry->balance = $balances[$entry->product_id];
+        }
+
+        $page = LengthAwarePaginator::resolveCurrentPage();
+        $perPage = 20;
 
         return view('dashboard.history', [
-            'movements' => $movements,
+            'movements' => (new LengthAwarePaginator(
+                $movements->reverse()->forPage($page, $perPage)->values(),
+                $movements->count(),
+                $perPage,
+                $page,
+                ['path' => $request->url()],
+            ))->withQueryString(),
             'productId' => $productId,
-            'products' => Product::withTrashed()->orderBy('name')->get(['id', 'sku', 'name', 'deleted_at']),
+            'products' => $products,
         ]);
     }
 
-    /** Use the stock-on-hand rules, with a stable order for movements in the same second. */
-    private function movements(): Builder
+    /** @return Collection<int, \stdClass> */
+    private function movements(Product $product): Collection
     {
-        $receipts = GoodsReceipt::query()->where('goods_receipts.status', GoodsReceipt::POSTED)
-            ->join('receipt_items as line', 'line.goods_receipt_id', '=', 'goods_receipts.id')
-            ->join('suppliers', 'suppliers.id', '=', 'goods_receipts.supplier_id')
-            ->selectRaw("line.product_id, goods_receipts.user_id, COALESCE(posted_at, received_at) AS occurred_at,
-                1 AS priority, line.id AS entry_id, 'Delivery' AS kind, line.quantity AS delta,
-                goods_receipts.id AS source_id, supplier_ref AS reference, suppliers.name AS detail");
+        $entries = collect();
+        foreach ($product->receiptItems as $item) {
+            $receipt = $item->goodsReceipt;
+            $entries->push((object) [
+                'kind' => 'Delivery', 'entry_id' => $item->id, 'priority' => 1,
+                'occurred_at' => $receipt->posted_at ?? $receipt->received_at,
+                'delta' => $item->quantity, 'operator' => $receipt->user->name,
+                'source_id' => $receipt->id, 'reference' => $receipt->supplier_ref,
+                'detail' => $receipt->supplier->name,
+            ]);
+        }
 
-        $completed = Sale::query()->where('sales.status', Sale::COMPLETED)
-            ->join('sale_items as line', 'line.sale_id', '=', 'sales.id');
-        $sales = (clone $completed)
-            ->selectRaw("line.product_id, sales.user_id, COALESCE(completed_at, sale_date),
-                2, line.id, 'Sale', -1 * line.quantity, sales.id, sale_number, NULL");
+        foreach ($product->saleItems as $item) {
+            $sale = $item->sale;
+            $entries->push((object) [
+                'kind' => 'Sale', 'entry_id' => $item->id, 'priority' => 2,
+                'occurred_at' => $sale->completed_at ?? $sale->sale_date,
+                'delta' => -$item->quantity, 'operator' => $sale->user->name,
+                'source_id' => $sale->id, 'reference' => $sale->sale_number,
+                'detail' => null,
+            ]);
 
-        $returns = $completed->join('sale_returns as r', 'r.sale_item_id', '=', 'line.id')
-            ->where('r.restock_qty', '>', 0)
-            ->selectRaw("line.product_id, r.user_id, r.returned_at,
-                3, r.id, 'Restock', r.restock_qty, sales.id, sale_number, r.reason");
+            foreach ($item->saleReturns as $return) {
+                if ($return->restock_qty > 0) {
+                    $entries->push((object) [
+                        'kind' => 'Restock', 'entry_id' => $return->id, 'priority' => 3,
+                        'occurred_at' => $return->returned_at,
+                        'delta' => $return->restock_qty, 'operator' => $return->user->name,
+                        'source_id' => $sale->id, 'reference' => $sale->sale_number,
+                        'detail' => $return->reason,
+                    ]);
+                }
+            }
+        }
 
-        $adjustments = StockAdjustment::query()
-            ->selectRaw("product_id, user_id, adjusted_at, 4, id, 'Adjustment', qty_change, NULL, NULL, reason");
+        foreach ($product->stockAdjustments as $adjustment) {
+            $entries->push((object) [
+                'kind' => 'Adjustment', 'entry_id' => $adjustment->id, 'priority' => 4,
+                'occurred_at' => $adjustment->adjusted_at,
+                'delta' => $adjustment->qty_change, 'operator' => $adjustment->user->name,
+                'source_id' => null, 'reference' => null, 'detail' => $adjustment->reason,
+            ]);
+        }
 
-        return $receipts->toBase()->unionAll($sales->toBase())
-            ->unionAll($returns->toBase())->unionAll($adjustments->toBase());
+        foreach ($entries as $entry) {
+            $entry->product_id = $product->id;
+            $entry->name = $product->name;
+            $entry->sku = $product->sku;
+            $entry->code = $product->unit->code;
+            $entry->deleted_at = $product->deleted_at;
+        }
+
+        return $entries;
     }
 }
